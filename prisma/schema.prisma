@@ -1,0 +1,550 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum LoadStatus {
+  AVAILABLE
+  EVALUATED
+  BOOKED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum AssignmentStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+  ACTIVE
+  COMPLETE
+}
+
+enum VerificationStatus {
+  VERIFIED_PRIMARY_SOURCE
+  VERIFIED_MULTIPLE_SOURCES
+  VERIFIED_THIRD_PARTY
+  INFERRED_HIGH_CONFIDENCE
+  INFERRED_LOW_CONFIDENCE
+  INFERRED_UNVERIFIED
+  CONFLICTING
+  OUTDATED
+  UNKNOWN
+}
+
+enum ResearchJobStatus {
+  QUEUED
+  RUNNING
+  PARTIAL
+  COMPLETED
+  FAILED
+  CANCEL_REQUESTED
+  CANCELLED
+  DEAD_LETTER
+}
+
+enum ResearchStageStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum ObservationValueType {
+  STRING
+  NUMBER
+  BOOLEAN
+  DATE
+  URL
+  ADDRESS
+  JSON
+}
+
+enum AuditAction {
+  RESEARCH_SUBMITTED
+  RESEARCH_STARTED
+  RESEARCH_STAGE_COMPLETED
+  RESEARCH_COMPLETED
+  RESEARCH_FAILED
+  RESEARCH_CANCEL_REQUESTED
+  RESEARCH_CANCELLED
+  CANONICAL_VALUE_CHANGED
+  OUTREACH_DRAFTED
+  OUTREACH_APPROVED
+  OUTREACH_SENT
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  role      String   @default("ADMIN")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Driver {
+  id             String        @id @default(uuid())
+  name           String
+  email          String?
+  phone          String?
+  active         Boolean       @default(true)
+  hazmatApproved Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  states         DriverState[]
+  assignments    Assignment[]
+}
+
+model Vehicle {
+  id              String        @id @default(uuid())
+  unitNumber      String        @unique
+  truckType       String
+  maxPayloadLbs   Int
+  maxLinearFeet   Decimal       @db.Decimal(6, 2)
+  maxPallets      Int
+  mpg             Decimal       @db.Decimal(6, 2)
+  fuelTankGallons Decimal       @db.Decimal(7, 2)
+  active          Boolean       @default(true)
+  hazmatApproved  Boolean       @default(false)
+  hasLiftgate     Boolean       @default(true)
+  hasPalletJack   Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  states          DriverState[]
+  assignments     Assignment[]
+}
+
+model DriverState {
+  id                  String   @id @default(uuid())
+  driverId            String   @unique
+  vehicleId           String
+  city                String
+  state               String
+  latitude            Decimal? @db.Decimal(9, 6)
+  longitude           Decimal? @db.Decimal(9, 6)
+  status              String
+  availablePayloadLbs Int
+  availableLinearFeet Decimal  @db.Decimal(6, 2)
+  availablePallets    Int
+  nextAvailableAt     DateTime
+  preferredRegions    String[]
+  statesToAvoid       String[]
+  maxDeadheadMiles    Int
+  updatedAt           DateTime @updatedAt
+  driver              Driver   @relation(fields: [driverId], references: [id])
+  vehicle             Vehicle  @relation(fields: [vehicleId], references: [id])
+}
+
+model Broker {
+  id               String              @id @default(uuid())
+  name             String
+  mcNumber         String              @unique
+  status           String              @default("ACTIVE")
+  score            Decimal             @default(60) @db.Decimal(5, 2)
+  cancellationRate Decimal             @default(0) @db.Decimal(5, 4)
+  paymentDays      Int?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  contacts         BrokerContact[]
+  interactions     BrokerInteraction[]
+  loads            Load[]
+  patterns         BrokerLanePattern[]
+}
+
+model BrokerContact {
+  id        String   @id @default(uuid())
+  brokerId  String
+  name      String
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now())
+  broker    Broker   @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+}
+
+model BrokerInteraction {
+  id                 String   @id @default(uuid())
+  brokerId           String
+  type               String
+  notes              String
+  negotiatedIncrease Decimal? @db.Decimal(12, 2)
+  occurredAt         DateTime @default(now())
+  broker             Broker   @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+}
+
+model Load {
+  id                           String       @id @default(uuid())
+  externalLoadId               String
+  source                       String
+  brokerId                     String?
+  equipmentType                String
+  commodity                    String?
+  originCity                   String
+  originState                  String
+  originPostalCode             String?
+  destinationCity              String
+  destinationState             String
+  destinationPostalCode        String?
+  pickupStart                  DateTime
+  pickupEnd                    DateTime
+  deliveryStart                DateTime
+  deliveryEnd                  DateTime
+  loadedMiles                  Int
+  originDeadheadMiles          Int          @default(0)
+  estimatedReloadDeadheadMiles Int          @default(0)
+  rate                         Decimal      @db.Decimal(12, 2)
+  weightLbs                    Int?
+  linearFeet                   Decimal?     @db.Decimal(6, 2)
+  palletCount                  Int?
+  lengthInches                 Decimal?     @db.Decimal(8, 2)
+  widthInches                  Decimal?     @db.Decimal(8, 2)
+  heightInches                 Decimal?     @db.Decimal(8, 2)
+  stackable                    Boolean?
+  hazmat                       Boolean      @default(false)
+  requiresLiftgate             Boolean      @default(false)
+  requiresPalletJack           Boolean      @default(false)
+  marketRatePerMile            Decimal?     @db.Decimal(8, 4)
+  status                       LoadStatus   @default(AVAILABLE)
+  rawPayload                   Json?
+  createdAt                    DateTime     @default(now())
+  updatedAt                    DateTime     @updatedAt
+  broker                       Broker?      @relation(fields: [brokerId], references: [id])
+  scores                       LoadScore[]
+  assignments                  Assignment[]
+  documents                    Document[]
+
+  @@unique([source, externalLoadId])
+  @@index([status, pickupStart])
+}
+
+model LoadScore {
+  id          String               @id @default(uuid())
+  loadId      String
+  finalScore  Decimal              @db.Decimal(5, 2)
+  decision    String
+  eligible    Boolean
+  economics   Json
+  capacity    Json
+  market      Json
+  bonuses     Json
+  penalties   Json
+  explanation Json
+  createdAt   DateTime             @default(now())
+  load        Load                 @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  components  LoadScoreComponent[]
+
+  @@index([loadId, createdAt])
+}
+
+model LoadScoreComponent {
+  id            String    @id @default(uuid())
+  loadScoreId   String
+  name          String
+  rawValue      Decimal   @db.Decimal(12, 4)
+  weightedValue Decimal   @db.Decimal(12, 4)
+  loadScore     LoadScore @relation(fields: [loadScoreId], references: [id], onDelete: Cascade)
+}
+
+model Assignment {
+  id               String           @id @default(uuid())
+  loadId           String
+  driverId         String
+  vehicleId        String
+  status           AssignmentStatus @default(PROPOSED)
+  approvedByUserId String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  load             Load             @relation(fields: [loadId], references: [id])
+  driver           Driver           @relation(fields: [driverId], references: [id])
+  vehicle          Vehicle          @relation(fields: [vehicleId], references: [id])
+  expenses         Expense[]
+  payouts          Payout[]
+}
+
+model Expense {
+  id           String     @id @default(uuid())
+  assignmentId String
+  type         String
+  amount       Decimal    @db.Decimal(12, 2)
+  notes        String?
+  createdAt    DateTime   @default(now())
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+model Payout {
+  id           String     @id @default(uuid())
+  assignmentId String
+  type         String
+  amount       Decimal    @db.Decimal(12, 2)
+  paidAt       DateTime?
+  createdAt    DateTime   @default(now())
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+model LanePattern {
+  id                 String              @id @default(uuid())
+  originKey          String
+  destinationKey     String
+  occurrences30Days  Int                 @default(0)
+  averageFinalScore  Decimal             @default(0) @db.Decimal(5, 2)
+  averageNet         Decimal             @default(0) @db.Decimal(12, 2)
+  reloadScore        Decimal             @default(50) @db.Decimal(5, 2)
+  dedicatedPotential Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  brokers            BrokerLanePattern[]
+
+  @@unique([originKey, destinationKey])
+}
+
+model BrokerLanePattern {
+  id                        String      @id @default(uuid())
+  brokerId                  String
+  lanePatternId             String
+  occurrences30Days         Int         @default(0)
+  averageBookedRpm          Decimal     @default(0) @db.Decimal(8, 4)
+  averageNegotiatedIncrease Decimal     @default(0) @db.Decimal(12, 2)
+  cancellationRate          Decimal     @default(0) @db.Decimal(5, 4)
+  averageNet                Decimal     @default(0) @db.Decimal(12, 2)
+  dedicatedPotential        Boolean     @default(false)
+  broker                    Broker      @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+  lane                      LanePattern @relation(fields: [lanePatternId], references: [id], onDelete: Cascade)
+
+  @@unique([brokerId, lanePatternId])
+}
+
+model Document {
+  id         String   @id @default(uuid())
+  loadId     String?
+  type       String
+  fileName   String
+  storageKey String
+  mimeType   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  load       Load?    @relation(fields: [loadId], references: [id])
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model MarketRateSnapshot {
+  id                String   @id @default(uuid())
+  originKey         String
+  destinationKey    String
+  equipmentType     String
+  marketRatePerMile Decimal  @db.Decimal(8, 4)
+  source            String
+  observedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  @@index([originKey, destinationKey, observedAt])
+}
+
+model Company {
+  id                    String                @id @default(uuid())
+  legalName             String?
+  brandName             String
+  normalizedName        String
+  websiteUrl            String?
+  normalizedDomain      String?               @unique
+  headquarters          Json?
+  industry              String?
+  businessModel         String[]
+  employeeCount         Int?
+  estimatedRevenueRange String?
+  foundedYear           Int?
+  researchStatus        ResearchJobStatus     @default(QUEUED)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  sources               SourceRecord[]
+  observations          ResearchObservation[]
+  conflicts             ResearchConflict[]
+  researchJobs          ResearchJob[]
+  scores                ProspectScore[]
+
+  @@index([normalizedName])
+}
+
+model SourceRecord {
+  id             String                @id @default(uuid())
+  companyId      String?
+  providerName   String
+  sourceUrl      String
+  sourceTitle    String?
+  sourceType     String
+  retrievedAt    DateTime
+  publishedAt    DateTime?
+  contentHash    String?
+  responseMeta   Json?
+  createdAt      DateTime              @default(now())
+  company        Company?              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  observations   ResearchObservation[]
+
+  @@unique([providerName, sourceUrl, retrievedAt])
+  @@index([companyId, retrievedAt])
+}
+
+model ResearchObservation {
+  id                    String               @id @default(uuid())
+  companyId             String
+  sourceRecordId        String?
+  entityType            String
+  entityKey             String
+  fieldPath             String
+  valueType             ObservationValueType
+  value                 Json
+  confidenceScore       Int
+  verificationStatus    VerificationStatus
+  notes                 String?
+  inferenceMethod       String?
+  supportingObservationIds String[]
+  isCanonical           Boolean              @default(false)
+  observedAt            DateTime             @default(now())
+  validUntil            DateTime?
+  supersededAt          DateTime?
+  createdAt             DateTime             @default(now())
+  company               Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  source                 SourceRecord?        @relation(fields: [sourceRecordId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, entityType, entityKey, fieldPath])
+  @@index([sourceRecordId])
+}
+
+model ResearchConflict {
+  id             String   @id @default(uuid())
+  companyId      String
+  entityType     String
+  entityKey      String
+  fieldPath      String
+  observationIds String[]
+  resolution     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime @default(now())
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, fieldPath])
+}
+
+model ResearchJob {
+  id                String            @id @default(uuid())
+  companyId         String
+  idempotencyKey    String            @unique
+  queueJobId        String?
+  status            ResearchJobStatus @default(QUEUED)
+  progressPercent   Int               @default(0)
+  requestedByUserId String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  errorCategory     String?
+  errorMessage      String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  company           Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stages            ResearchJobStage[]
+  providerRequests  ProviderRequest[]
+  agentRuns         AgentRun[]
+
+  @@index([status, createdAt])
+}
+
+model ResearchJobStage {
+  id            String              @id @default(uuid())
+  researchJobId String
+  stage         String
+  status        ResearchStageStatus @default(PENDING)
+  attemptCount  Int                 @default(0)
+  resultSummary Json?
+  errorCategory String?
+  errorMessage  String?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  updatedAt     DateTime            @updatedAt
+  researchJob   ResearchJob         @relation(fields: [researchJobId], references: [id], onDelete: Cascade)
+
+  @@unique([researchJobId, stage])
+}
+
+model ProviderRequest {
+  id              String   @id @default(uuid())
+  researchJobId   String
+  providerName    String
+  operation       String
+  cacheKey        String
+  status          String
+  requestTimestamp DateTime
+  completedAt     DateTime?
+  durationMs      Int?
+  attemptCount    Int      @default(1)
+  responseMetadata Json?
+  errorCategory   String?
+  errorMessage    String?
+  createdAt       DateTime @default(now())
+  researchJob     ResearchJob @relation(fields: [researchJobId], references: [id], onDelete: Cascade)
+
+  @@index([researchJobId, providerName])
+  @@index([cacheKey, requestTimestamp])
+}
+
+model AgentRun {
+  id            String   @id @default(uuid())
+  researchJobId String
+  status        String
+  modelProvider String?
+  modelName     String?
+  inputTokens   Int?
+  outputTokens  Int?
+  estimatedCost Decimal? @db.Decimal(12, 6)
+  startedAt     DateTime @default(now())
+  completedAt   DateTime?
+  metadata      Json?
+  researchJob   ResearchJob @relation(fields: [researchJobId], references: [id], onDelete: Cascade)
+}
+
+model ProspectScore {
+  id                    String   @id @default(uuid())
+  companyId             String
+  overallOpportunity    Decimal  @db.Decimal(5, 2)
+  dataCompleteness      Decimal  @db.Decimal(5, 2)
+  researchConfidence    Decimal  @db.Decimal(5, 2)
+  equipmentFit          Decimal  @db.Decimal(5, 2)
+  contactability        Decimal  @db.Decimal(5, 2)
+  growth                Decimal  @db.Decimal(5, 2)
+  weights               Json
+  components            Json
+  explanation           Json
+  createdAt             DateTime @default(now())
+  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+}
+
+model AuditEvent {
+  id            String      @id @default(uuid())
+  actorUserId   String?
+  action        AuditAction
+  entityType    String
+  entityId      String
+  researchJobId String?
+  requestId     String?
+  before        Json?
+  after         Json?
+  metadata      Json?
+  createdAt     DateTime    @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([researchJobId, createdAt])
+}

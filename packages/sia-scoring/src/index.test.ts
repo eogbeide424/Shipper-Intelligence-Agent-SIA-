@@ -1,0 +1,2 @@
+import {describe,expect,it} from 'vitest';import{scoreProspect}from'./index.js';
+describe('prospect scoring',()=>{it('uses the configured weights',()=>expect(scoreProspect({verifiedWarehouse:true},{verifiedWarehouse:1,multipleFacilities:0,regionalFreightFit:0,boxTruckSuitability:0,growthSignal:0,decisionMakerFound:0,verifiedContactMethod:0,storeReplenishmentPotential:0,wholesaleDistribution:0,ecommerceFulfillment:0,recentLogisticsHiring:0}).score).toBe(100));it('returns zero for no matched signals',()=>expect(scoreProspect({}).score).toBe(0));});
